@@ -101,6 +101,13 @@ class AppointmentController {
             }
 
             $data['patient_phone'] = self::cleanPhone($data['patient_phone'] ?? '');
+
+            // A walk-in may be given a slot — it then occupies that slot like any
+            // other booking, so check capacity before creating the token.
+            $walkinDate = $data['appt_date'] ?? date('Y-m-d');
+            $blocked = $this->slotBlocked($walkinDate, $data['slot_time'] ?? null, true);
+            if ($blocked) return ['success' => false, 'message' => $blocked];
+
             $id   = $this->apptModel->createWalkin($data, $userId);
             $appt = $this->apptModel->getById($id);
             return [
@@ -141,6 +148,30 @@ class AppointmentController {
         } catch (\Exception $e) {
             return ['success' => false, 'message' => $e->getMessage()];
         }
+    }
+
+    /**
+     * Capacity guard for a chosen slot. Returns null when the slot can still take
+     * a booking, or an error message when it is full / not a real slot.
+     * Re-checked immediately before every insert so two people picking the same
+     * pill a moment apart cannot both land in it.
+     */
+    private function slotBlocked($date, $slotTime, $extended = false) {
+        $slot = Appointment::normaliseSlot($slotTime);
+        if ($slot === null) return null;              // no slot chosen — nothing to guard
+        $hhmm = substr($slot, 0, 5);
+
+        if ($this->apptModel->isClosedDate($date)) {
+            return 'The clinic is closed on this date';
+        }
+        if (!in_array($hhmm, $this->settingModel->generateSlots($date, $extended), true)) {
+            return 'That time is not a bookable slot';
+        }
+        $maxPerSlot = max(1, (int)$this->settingModel->get('max_per_slot', 1));
+        if ($this->apptModel->countSlot($date, $hhmm) >= $maxPerSlot) {
+            return 'This slot is no longer available';
+        }
+        return null;
     }
 
     /** Get available slots for public booking page */
@@ -191,17 +222,12 @@ class AppointmentController {
     /** Create pre-booked appointment (public page) */
     public function createPrebooked($data) {
         try {
-            // Validate slot still available
-            $slots = $this->getAvailableSlots($data['appt_date']);
-            $slotAvailable = false;
-            foreach ($slots['slots'] ?? [] as $s) {
-                if ($s['time'] === $data['slot_time'] && $s['available']) {
-                    $slotAvailable = true; break;
-                }
+            // Validate the slot exists and still has room
+            if (empty($data['slot_time'])) {
+                return ['success' => false, 'message' => 'Please select a time slot'];
             }
-            if (!$slotAvailable) {
-                return ['success' => false, 'message' => 'This slot is no longer available'];
-            }
+            $blocked = $this->slotBlocked($data['appt_date'], $data['slot_time']);
+            if ($blocked) return ['success' => false, 'message' => $blocked];
 
             if (!empty($data['patient_id'])) {
                 // Existing registered patient
@@ -231,6 +257,12 @@ class AppointmentController {
             }
 
             $data['patient_phone'] = self::cleanPhone($data['patient_phone'] ?? '');
+
+            // Re-check right before the insert — patient creation above takes time,
+            // and the slot may have filled up in the meantime.
+            $blocked = $this->slotBlocked($data['appt_date'], $data['slot_time']);
+            if ($blocked) return ['success' => false, 'message' => $blocked];
+
             $id   = $this->apptModel->createPrebooked($data);
             $appt = $this->apptModel->getById($id);
             return [

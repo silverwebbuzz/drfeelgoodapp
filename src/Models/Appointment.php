@@ -96,13 +96,21 @@ class Appointment extends BaseModel {
         return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), 'slot_time');
     }
 
+    /** Normalise a submitted slot time to HH:MM:00, or null when none was chosen */
+    public static function normaliseSlot($time) {
+        $time = trim((string)$time);
+        if ($time === '') return null;
+        if (!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)/', $time, $m)) return null;
+        return sprintf('%02d:%02d:00', (int)$m[1], (int)$m[2]);
+    }
+
     /** Create walk-in token */
     public function createWalkin($data, $userId = null) {
         $date = $data['appt_date'] ?? date('Y-m-d');
         $insert = [
             'patient_id'      => !empty($data['patient_id']) ? (int)$data['patient_id'] : null,
             'appt_date'       => $date,
-            'slot_time'       => null,
+            'slot_time'       => self::normaliseSlot($data['slot_time'] ?? null),
             'token_number'    => $this->nextToken($date),
             'type'            => 'walkin',
             'status'          => 'waiting',
@@ -122,7 +130,7 @@ class Appointment extends BaseModel {
         $insert = [
             'patient_id'      => !empty($data['patient_id']) ? (int)$data['patient_id'] : null,
             'appt_date'       => $date,
-            'slot_time'       => $data['slot_time'],
+            'slot_time'       => self::normaliseSlot($data['slot_time'] ?? null),
             'token_number'    => $this->nextToken($date),
             'type'            => 'prebooked',
             'status'          => 'waiting',
