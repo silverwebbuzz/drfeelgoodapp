@@ -92,25 +92,40 @@ class Patient extends BaseModel {
     }
 
     /**
+     * Patient-list search condition: [SQL, params]. Shared by the list, its
+     * count and Prev/Next so all three always cover the same set of patients.
+     */
+    private function searchFilter($search): array {
+        if ($search === '') return ['1=1', []];
+        $s = "%{$search}%";
+        return ["(CONCAT(fname,' ',lname) LIKE ? OR patient_id LIKE ? OR contact_no LIKE ?)", [$s, $s, $s]];
+    }
+
+    /**
+     * Ids of the patients directly above (prev) and below (next) this one in
+     * the patient list, which is ordered by id DESC. Null at either end.
+     */
+    public function getListNeighbours($id, $search = ''): array {
+        [$filter, $params] = $this->searchFilter($search);
+        $params[] = (int)$id;
+
+        $prev = $this->query("SELECT MIN(id) FROM {$this->table} WHERE {$filter} AND id > ?", $params)->fetchColumn();
+        $next = $this->query("SELECT MAX(id) FROM {$this->table} WHERE {$filter} AND id < ?", $params)->fetchColumn();
+
+        return ['prev' => $prev ? (int)$prev : null, 'next' => $next ? (int)$next : null];
+    }
+
+    /**
      * Get paginated patients with optional search — server-side
      */
     public function getPaginated($page = 1, $limit = 25, $search = '') {
         $limit  = (int)$limit;
         $offset = ((int)$page - 1) * $limit;
-        $params = [];
-
-        $where = '';
-        if ($search !== '') {
-            $where = "WHERE CONCAT(fname,' ',lname) LIKE ?
-                         OR patient_id LIKE ?
-                         OR contact_no LIKE ?";
-            $s = "%{$search}%";
-            $params = [$s, $s, $s];
-        }
+        [$filter, $params] = $this->searchFilter($search);
 
         $sql = "SELECT id, patient_id, fname, lname, contact_no, age, gender, mrg_status, dor
                 FROM {$this->table}
-                {$where}
+                WHERE {$filter}
                 ORDER BY id DESC
                 LIMIT {$limit} OFFSET {$offset}";
 
@@ -122,16 +137,8 @@ class Patient extends BaseModel {
      * Get total patient count with optional search
      */
     public function getTotalCount($search = '') {
-        $params = [];
-        $where  = '';
-        if ($search !== '') {
-            $where = "WHERE CONCAT(fname,' ',lname) LIKE ?
-                         OR patient_id LIKE ?
-                         OR contact_no LIKE ?";
-            $s = "%{$search}%";
-            $params = [$s, $s, $s];
-        }
-        $sql    = "SELECT COUNT(*) as count FROM {$this->table} {$where}";
+        [$filter, $params] = $this->searchFilter($search);
+        $sql    = "SELECT COUNT(*) as count FROM {$this->table} WHERE {$filter}";
         $stmt   = $this->query($sql, $params);
         $result = $stmt->fetch(PDO::FETCH_ASSOC);
         return (int)$result['count'];

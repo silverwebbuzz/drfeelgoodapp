@@ -300,6 +300,23 @@ class PatientController {
     }
 
     /**
+     * Permanently delete a single visit / progress report.
+     * Doctor-only — enforced at the route level.
+     */
+    public function deleteReport($reportId) {
+        try {
+            if (!$this->progressReportModel->getById($reportId)) {
+                return ['success' => false, 'message' => 'Visit not found'];
+            }
+            $this->progressReportModel->delete($reportId);
+
+            return ['success' => true, 'message' => 'Visit deleted'];
+        } catch (\Exception $e) {
+            return ['success' => false, 'message' => 'Error deleting visit: ' . $e->getMessage()];
+        }
+    }
+
+    /**
      * Get recent patients
      */
     public function getRecent($limit = 10) {

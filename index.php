@@ -132,6 +132,18 @@ if (empty($route)) {
 // Asst. Doctor is locked to the Appointments + consultation workflow
 AuthController::enforceAsstDoctorScope($route);
 
+// Patient list position (page / page size / search) carried in the URL, so a
+// patient opened from the list can step Prev/Next and Close back to the same page.
+$readListState = function (): array {
+    $limit  = (int)($_GET['limit'] ?? 10);
+    $search = $_GET['search'] ?? '';
+    return [
+        'page'   => max(1, (int)($_GET['page'] ?? 1)),
+        'limit'  => in_array($limit, [10, 25, 50, 100], true) ? $limit : 10,
+        'search' => is_string($search) ? trim($search) : '',
+    ];
+};
+
 // Route handler
 switch ($route) {
     // Authentication routes
@@ -238,8 +250,11 @@ switch ($route) {
     case 'patients':
         AuthController::requireLogin();
         $patientModel = new \App\Models\Patient($db);
-        $initialRows  = $patientModel->getPaginated(1, 10, '');
-        $totalPatients = $patientModel->getTotalCount('');
+        $listState     = $readListState();
+        $totalPatients = $patientModel->getTotalCount($listState['search']);
+        // The requested page may no longer exist (e.g. records were deleted)
+        $listState['page'] = min($listState['page'], max(1, (int)ceil($totalPatients / $listState['limit'])));
+        $initialRows   = $patientModel->getPaginated($listState['page'], $listState['limit'], $listState['search']);
         require __DIR__ . '/views/patient/list.php';
         break;
 
@@ -248,6 +263,20 @@ switch ($route) {
         $patientId = $matches[1];
         $patientController = new PatientController($db);
         $response = $patientController->getDetail($patientId);
+        // Prev / Next / Close are offered only when opened from the patient list
+        $listNav = null;
+        if (($_GET['from'] ?? '') === 'list') {
+            $listState  = $readListState();
+            $neighbours = (new \App\Models\Patient($db))->getListNeighbours($patientId, $listState['search']);
+            $patientUrl = function ($id) use ($listState) {
+                return $id ? '/patient/' . $id . '?' . http_build_query(['from' => 'list'] + $listState) : null;
+            };
+            $listNav = [
+                'prev'  => $patientUrl($neighbours['prev']),
+                'next'  => $patientUrl($neighbours['next']),
+                'close' => '/patients?' . http_build_query($listState),
+            ];
+        }
         require __DIR__ . '/views/patient/detail.php';
         break;
 
@@ -346,6 +375,19 @@ switch ($route) {
         $reportId = $matches[1];
         $patientController = new PatientController($db);
         $response = $patientController->updateReport($reportId, $_POST);
+        echo json_encode($response);
+        exit;
+
+    case (preg_match('/^api\/report\/(\d+)\/delete$/', $route, $matches) ? true : false):
+        // Only the main doctor can permanently delete a visit
+        AuthController::requireRole('doctor');
+        header('Content-Type: application/json');
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            echo json_encode(['success' => false, 'message' => 'POST required']); exit;
+        }
+        $reportId = $matches[1];
+        $patientController = new PatientController($db);
+        $response = $patientController->deleteReport($reportId);
         echo json_encode($response);
         exit;
 

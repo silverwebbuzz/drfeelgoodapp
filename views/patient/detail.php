@@ -38,6 +38,7 @@ function fmtName($f, $l) {
     // Define role/permission here so it's available throughout the whole view
     $viewerRole = $_SESSION['role'] ?? 'doctor';
     $canVisit   = in_array($viewerRole, ['doctor', 'asst_doctor']);
+    $canDeleteVisit = $viewerRole === 'doctor'; // permanent, so main doctor only
     // Reception may edit patient demographics/information, but NOT visits or history.
     $canEditInfo = in_array($viewerRole, ['doctor', 'asst_doctor', 'reception']);
 ?>
@@ -60,7 +61,8 @@ function fmtName($f, $l) {
 .pt-meta span { font-size:0.83rem; color:var(--gray-600); }
 .pt-meta span i { margin-right:3px; color:var(--gray-400); }
 .pt-meta a { color:var(--primary); text-decoration:none; }
-.pt-header-actions { margin-left:auto; display:flex; gap:8px; flex-shrink:0; }
+.pt-header-actions { margin-left:auto; display:flex; flex-wrap:wrap; gap:8px; flex-shrink:0; max-width:100%; }
+.pt-nav-off { opacity:0.45; cursor:not-allowed; }
 
 /* ── Info panel ── */
 .info-panel-header {
@@ -225,7 +227,7 @@ textarea.r-input { resize:vertical; }
 .pay-badge.pay-remaining { background:#fef2f2; color:#b91c1c; }
 .h-num { float:right; font-size:0.72rem; color:var(--gray-400); }
 .h-action-btns {
-    display:none; position:absolute; right:10px; bottom:10px;
+    display:none; position:absolute; right:10px; top:6px;
     gap:5px;
 }
 .h-item:hover .h-action-btns { display:flex; }
@@ -239,6 +241,11 @@ textarea.r-input { resize:vertical; }
     border:1px solid #d1fae5; background:#f0fdf4;
     color:#16a34a; cursor:pointer; text-decoration:none;
     display:inline-flex; align-items:center; gap:3px;
+}
+.h-del-btn {
+    font-size:0.72rem; padding:2px 8px; border-radius:3px;
+    border:1px solid #fecaca; background:#fef2f2;
+    color:#dc2626; cursor:pointer;
 }
 .h-edit-form {
     display:none; margin-top:8px; padding-top:8px;
@@ -399,6 +406,19 @@ $finishApptId = $apptId ?: (int)($activeAppt['id'] ?? 0);
     </div>
     <div class="pt-header-actions">
         <a href="/patients" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left"></i> Back</a>
+        <?php if (!empty($listNav)): ?>
+        <?php if ($listNav['prev']): ?>
+        <a href="<?php echo htmlspecialchars($listNav['prev']); ?>" class="btn btn-outline-primary btn-sm"><i class="fas fa-chevron-left"></i> Prev</a>
+        <?php else: ?>
+        <span class="btn btn-secondary btn-sm pt-nav-off" title="This is the first patient in the list"><i class="fas fa-chevron-left"></i> Prev</span>
+        <?php endif; ?>
+        <?php if ($listNav['next']): ?>
+        <a href="<?php echo htmlspecialchars($listNav['next']); ?>" class="btn btn-outline-primary btn-sm">Next <i class="fas fa-chevron-right"></i></a>
+        <?php else: ?>
+        <span class="btn btn-secondary btn-sm pt-nav-off" title="This is the last patient in the list">Next <i class="fas fa-chevron-right"></i></span>
+        <?php endif; ?>
+        <a href="<?php echo htmlspecialchars($listNav['close']); ?>" class="btn btn-secondary btn-sm" title="Close and return to the patient list"><i class="fas fa-times"></i> Close</a>
+        <?php endif; ?>
         <?php if ($viewerRole === 'doctor'): ?>
         <button class="btn btn-danger btn-sm" id="deletePatientBtn"
                 onclick="deletePatient(<?php echo (int)$p['id']; ?>, '<?php echo htmlspecialchars(addslashes(fmtName($p['fname']??'',$p['lname']??'')), ENT_QUOTES); ?>')">
@@ -819,6 +839,11 @@ $finishApptId = $apptId ?: (int)($activeAppt['id'] ?? 0);
                             <button class="h-edit-btn" onclick="toggleHistEdit(<?php echo $r['id']; ?>)">
                                 <i class="fas fa-pen"></i> Edit
                             </button>
+                            <?php if ($canDeleteVisit): ?>
+                            <button class="h-del-btn" onclick="deleteVisit(<?php echo $r['id']; ?>, this)">
+                                <i class="fas fa-trash"></i> Delete
+                            </button>
+                            <?php endif; ?>
                         </div>
                         <div class="h-edit-form" id="hedit-<?php echo $r['id']; ?>">
                             <div class="h-edit-row">
@@ -891,6 +916,7 @@ $finishApptId = $apptId ?: (int)($activeAppt['id'] ?? 0);
 
 <script>
 const PID = <?php echo $pid; ?>;
+const CAN_DELETE_VISIT = <?php echo $canDeleteVisit ? 'true' : 'false'; ?>;
 
 // ════════════════════════════════════════
 // DELETE PATIENT (doctor only) — requires typed confirmation
@@ -1291,8 +1317,8 @@ function renderVisitItem(key, d, pending) {
     } else {
         const rId = key;
         html = `
-            <div class="h-num">#${rId}</div>
             <div class="h-date"><i class="fas fa-calendar-day"></i> ${dateStr}</div>
+            <div class="h-num">#${rId}</div>
             <div class="h-meds">${medsDisp}</div>
             ${notesHtml}
             ${repHtml}
@@ -1300,6 +1326,7 @@ function renderVisitItem(key, d, pending) {
             <div class="h-action-btns">
                 <a href="/invoice/${rId}" target="_blank" class="h-inv-btn"><i class="fas fa-file-invoice"></i> Invoice</a>
                 <button class="h-edit-btn" onclick="toggleHistEdit(${rId})"><i class="fas fa-pen"></i> Edit</button>
+                ${CAN_DELETE_VISIT ? `<button class="h-del-btn" onclick="deleteVisit(${rId}, this)"><i class="fas fa-trash"></i> Delete</button>` : ''}
             </div>
             <div class="h-edit-form" id="hedit-${rId}">
                 <div class="h-edit-row">
@@ -1460,6 +1487,28 @@ async function saveHistEdit(id) {
     } else {
         alert('Save failed: ' + (res.error || ''));
     }
+}
+
+// ── History delete (doctor only) ──
+function deleteVisit(id, btn) {
+    const dateEl = document.querySelector('#hitem-' + id + ' .h-date');
+    const date   = dateEl ? dateEl.textContent.trim() : 'N/A';
+    if (!confirm('Delete visit #' + id + ' (' + date + ')?\n\n' +
+                 'Its medicines, notes and payment will be permanently removed. This cannot be undone.')) return;
+
+    const label = btn.innerHTML;
+    const fail  = function (msg) { alert(msg); btn.disabled = false; btn.innerHTML = label; };
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Deleting...';
+
+    fetch('/api/report/' + id + '/delete', { method: 'POST' })
+    .then(r => r.json())
+    .then(data => {
+        // Reload so the visit form, counts and previous medicines all refresh
+        if (data.success) location.reload();
+        else fail('Error: ' + (data.message || 'Could not delete visit'));
+    })
+    .catch(() => fail('Network error while deleting visit'));
 }
 
 function fmtDateJS(v) {

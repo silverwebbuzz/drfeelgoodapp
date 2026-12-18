@@ -175,6 +175,7 @@ ob_start();
             <tr><td>Patient Detail — visit dates</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td></tr>
             <tr><td>Patient Detail — medicines &amp; amounts</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">Hidden</td></tr>
             <tr><td>Add / edit visit records</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">—</td></tr>
+            <tr><td>Delete visit records</td><td class="yes">✓</td><td class="no">—</td><td class="no">—</td></tr>
             <tr><td>Print Invoice</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">—</td></tr>
             <tr><td>Reports</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">—</td></tr>
             <tr><td>User Management</td><td class="yes">✓</td><td class="no">—</td><td class="no">—</td></tr>
@@ -412,6 +413,7 @@ ob_start();
         <li><strong>Search box</strong> — type any part of the patient's name, phone number, or patient ID. Results update as you type (after a brief pause). No need to press Enter.</li>
         <li><strong>Per page</strong> — choose 10, 25, 50, or 100 records per page using the dropdown on the right.</li>
         <li><strong>Pagination</strong> — use the page buttons below the table. Pages load instantly without refreshing the whole page.</li>
+        <li><strong>Prev / Next / Close</strong> — on a patient opened from this list, Prev and Next move to the patient above or below in the list. Close returns to the list page you came from.</li>
     </ul>
 
     <h3>Table columns</h3>
@@ -455,6 +457,7 @@ ob_start();
         <li><strong>Amount charged (₹)</strong> — Doctor &amp; Asst. Doctor only</li>
         <li><strong>Print Invoice</strong> button — Doctor &amp; Asst. Doctor only</li>
         <li><strong>Edit visit</strong> button — to correct medicines or notes after the fact</li>
+        <li><strong>Delete visit</strong> button — permanently removes that visit after you confirm — Doctor only</li>
     </ul>
 
     <div class="warn"><i class="fas fa-eye-slash"></i><p>Reception staff see <strong>only the visit date</strong> — no medicines, no amounts, no clinical notes. This is intentional to protect clinical and financial privacy.</p></div>

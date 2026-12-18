@@ -13,6 +13,11 @@ function fmtName($f, $l) {
 }
 
 $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
+
+// Where this page sits in the list (set by the route from the URL)
+$listQuery  = http_build_query($listState);
+$startEntry = $totalPatients ? ($listState['page'] - 1) * $listState['limit'] + 1 : 0;
+$endEntry   = min($listState['page'] * $listState['limit'], $totalPatients);
 ?>
 
 <!-- PAGE HEADER -->
@@ -45,6 +50,7 @@ $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
             <div class="input-group">
                 <span class="input-group-text"><i class="fas fa-search"></i></span>
                 <input type="text" class="form-control" id="tableSearch"
+                       value="<?php echo htmlspecialchars($listState['search']); ?>"
                        placeholder="Search by name, contact, or patient ID...">
             </div>
         </div>
@@ -90,7 +96,7 @@ $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
                     <td><?php $m=$mrgMap[$p['mrg_status']??'']??''; echo $m!=='' ? htmlspecialchars($m) : '<span style="color:var(--gray-400);">N/A</span>'; ?></td>
                     <td><?php echo htmlspecialchars(fmtDate($p['dor']??'')); ?></td>
                     <td style="text-align:center;">
-                        <a href="/patient/<?php echo $p['id']; ?>" class="btn btn-primary btn-sm">
+                        <a href="/patient/<?php echo $p['id']; ?>?from=list&amp;<?php echo htmlspecialchars($listQuery); ?>" class="btn btn-primary btn-sm">
                             <i class="fas fa-eye"></i> View
                         </a>
                     </td>
@@ -106,17 +112,16 @@ $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
     <!-- FOOTER WITH PAGINATION & INFO -->
     <div class="datatable-footer">
         <div class="datatable-info">
-            Showing <span id="startEntry">1</span>–<span id="endEntry"><?php echo min(10, $totalPatients); ?></span>
+            Showing <span id="startEntry"><?php echo $startEntry; ?></span>–<span id="endEntry"><?php echo $endEntry; ?></span>
             of <span id="totalEntries"><?php echo $totalPatients; ?></span> patients
         </div>
         <div class="datatable-controls">
             <div class="datatable-entries-select">
                 <label for="entriesPerPage">Show</label>
                 <select id="entriesPerPage">
-                    <option value="10" selected>10</option>
-                    <option value="25">25</option>
-                    <option value="50">50</option>
-                    <option value="100">100</option>
+                    <?php foreach ([10, 25, 50, 100] as $n): ?>
+                    <option value="<?php echo $n; ?>" <?php echo $n === $listState['limit'] ? 'selected' : ''; ?>><?php echo $n; ?></option>
+                    <?php endforeach; ?>
                 </select>
                 <span>entries</span>
             </div>
@@ -130,9 +135,9 @@ $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
 (function () {
 
     // ── State ──────────────────────────────────────────────────────────
-    let currentPage  = 1;
-    let limit        = 10;
-    let search       = '';
+    let currentPage  = <?php echo $listState['page']; ?>;
+    let limit        = <?php echo $listState['limit']; ?>;
+    let search       = <?php echo json_encode($listState['search'], JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
     let total        = <?php echo (int)$totalPatients; ?>;
     let searchTimer  = null;
     let loading      = false;
@@ -172,11 +177,11 @@ $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
         loading = true;
         setLoading(true);
 
-        const url = '/api/patients?page=' + currentPage +
-                    '&limit=' + limit +
-                    '&search=' + encodeURIComponent(search);
+        // Keep the list position in the address bar so refresh / browser Back /
+        // Close on a patient all return to this same page.
+        window.history.replaceState({}, document.title, '/patients?' + listQuery());
 
-        fetch(url)
+        fetch('/api/patients?' + listQuery())
             .then(r => r.json())
             .then(function (res) {
                 if (!res.success) throw new Error('Failed');
@@ -192,6 +197,10 @@ $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
                 loading = false;
                 setLoading(false);
             });
+    }
+
+    function listQuery() {
+        return 'page=' + currentPage + '&limit=' + limit + '&search=' + encodeURIComponent(search);
     }
 
     // ── Render rows ─────────────────────────────────────────────────────
@@ -220,7 +229,7 @@ $mrgMap = ['S'=>'Single','M'=>'Married','D'=>'Divorced','W'=>'Widowed'];
                 '<td>' + (age > 0 ? age + ' yrs' : '<span style="color:var(--gray-400);">N/A</span>') + '</td>' +
                 '<td>' + esc(mrg) + '</td>' +
                 '<td>' + esc(dor) + '</td>' +
-                '<td style="text-align:center;"><a href="/patient/' + p.id + '" class="btn btn-primary btn-sm"><i class="fas fa-eye"></i> View</a></td>' +
+                '<td style="text-align:center;"><a href="/patient/' + p.id + '?from=list&amp;' + esc(listQuery()) + '" class="btn btn-primary btn-sm"><i class="fas fa-eye"></i> View</a></td>' +
                 '</tr>';
         }).join('');
     }
